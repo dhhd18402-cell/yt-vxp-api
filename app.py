@@ -14,6 +14,9 @@ from fastapi import FastAPI, Request, Header
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel
 
+# Import imageio-ffmpeg for standalone ffmpeg binary (no system ffmpeg needed)
+import imageio_ffmpeg
+
 app = FastAPI(title="YouTube VXP Converter API", docs_url=None, redoc_url=None)
 
 CACHE_DIR = Path("/tmp/yt_vxp_cache")
@@ -23,6 +26,10 @@ SEGMENT_MS = 10000
 MAX_TOTAL_BYTES = 6 * 1024 * 1024  # 6 MB phone cap
 CACHE_TTL_SEC = 3600               # 60 minutes
 API_TOKEN = os.environ.get("VXP_API_TOKEN", "").strip()
+
+# Get ffmpeg binary path from imageio-ffmpeg (pip-installed, no system ffmpeg needed)
+FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
+FFPROBE_BIN = imageio_ffmpeg.get_ffmpeg_exe()  # ffprobe comes with imageio-ffmpeg
 
 PROFILES = {
     "low": {
@@ -131,7 +138,7 @@ def verify_segment_ffprobe(seg_path: Path, max_bytes: int) -> bool:
         return False
 
     res = run_cmd([
-        "ffprobe", "-v", "error", "-show_entries",
+        FFMPEG_BIN.replace("ffmpeg", "ffprobe"), "-v", "error", "-show_entries",
         "stream=codec_name,codec_type,width,height,sample_rate,channels",
         "-of", "json", str(seg_path)
     ], timeout=15)
@@ -234,7 +241,7 @@ def process_video_job(job_id: str, base_url: str):
                     f"pad={pcfg['width']}:{pcfg['height']}:(ow-iw)/2:(oh-ih)/2"
                 )
                 ff_cmd = [
-                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    FFMPEG_BIN, "-y", "-hide_banner", "-loglevel", "error",
                     "-ss", f"{start_s:.3f}", "-t", f"{dur_s:.3f}",
                     "-i", str(src_path),
                     "-vf", vf,
