@@ -5,6 +5,7 @@ import uuid
 import math
 import json
 import shutil
+import sys
 import asyncio
 import subprocess
 from pathlib import Path
@@ -29,7 +30,7 @@ API_TOKEN = os.environ.get("VXP_API_TOKEN", "").strip()
 
 # Get ffmpeg binary path from imageio-ffmpeg (pip-installed, no system ffmpeg needed)
 FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
-FFPROBE_BIN = imageio_ffmpeg.get_ffmpeg_exe()  # ffprobe comes with imageio-ffmpeg
+FFPROBE_BIN = "ffprobe"  # system ffprobe (imageio-ffmpeg only ships ffmpeg)
 
 PROFILES = {
     "low": {
@@ -138,7 +139,7 @@ def verify_segment_ffprobe(seg_path: Path, max_bytes: int) -> bool:
         return False
 
     res = run_cmd([
-        FFMPEG_BIN.replace("ffmpeg", "ffprobe"), "-v", "error", "-show_entries",
+        FFPROBE_BIN, "-v", "error", "-show_entries",
         "stream=codec_name,codec_type,width,height,sample_rate,channels",
         "-of", "json", str(seg_path)
     ], timeout=15)
@@ -163,7 +164,7 @@ def process_video_job(job_id: str, base_url: str):
         job["progress"] = 5
         job["updated_at"] = time.time()
 
-        meta_cmd = ["yt-dlp", "--dump-json", "--no-playlist", "--remote-components", "ejs:github", f"https://www.youtube.com/watch?v={vid}"]
+        meta_cmd = [sys.executable, "-m", "yt_dlp", "--dump-json", "--no-playlist", "--remote-components", "ejs:github", f"https://www.youtube.com/watch?v={vid}"]
         cookies_env = os.environ.get("YT_COOKIES_B64", "").strip()
         cookie_file = work_dir / "cookies.txt"
         if cookies_env:
@@ -193,10 +194,10 @@ def process_video_job(job_id: str, base_url: str):
         job["progress"] = 15
         job["updated_at"] = time.time()
 
-        src_path = work_dir / "source.mp4"
+        src_path = work_dir / "source.%(ext)s"
         dl_cmd = [
-            "yt-dlp", "--no-playlist", "--remote-components", "ejs:github",
-            "-f", "worst[ext=mp4]/worst",
+            sys.executable, "-m", "yt_dlp", "--no-playlist", "--remote-components", "ejs:github",
+            "-f", "bv*+ba/b",
             "-o", str(src_path),
             f"https://www.youtube.com/watch?v={vid}"
         ]
@@ -204,9 +205,12 @@ def process_video_job(job_id: str, base_url: str):
             dl_cmd.extend(["--cookies", str(cookie_file)])
 
         dl_res = run_cmd(dl_cmd, timeout=180)
-        if dl_res.returncode != 0 or not src_path.exists():
+        # yt-dlp may change the extension after merge (e.g. .webm), so glob for the actual file
+        dl_files = sorted(work_dir.glob("source.*"))
+        if dl_res.returncode != 0 or not dl_files:
             job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Source download failed"})
             return
+        src_path = dl_files[0]
 
         job["progress"] = 35
         job["updated_at"] = time.time()

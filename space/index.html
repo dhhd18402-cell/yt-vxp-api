@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube VXP Converter Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f7; color: #333; line-height: 1.6; padding: 20px; max-width: 800px; margin: 0 auto; }
+  h1 { color: #1a1a1a; margin-bottom: 8px; font-size: 24px; }
+  h2 { color: #4d4d4d; margin-top: 24px; margin-bottom: 12px; font-size: 18px; }
+  p { margin-bottom: 16px; color: #666; font-size: 14px; }
+  .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 24px; }
+  .form-group { margin-bottom: 16px; }
+  label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; color: #555; }
+  input[type="text"], input[type="url"] { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; }
+  input[type="text"]:focus, input[type="url"]:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
+  button { background: #2563eb; color: #fff; border: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s; width: 100%; }
+  button:hover { background: #1d4ed8; }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  #status { margin-top: 16px; padding: 12px; border-radius: 8px; font-size: 14px; display: none; }
+  #status.success { background: #dcfce7; color: #166534; display: block; border: 1px solid #bbf7d0; }
+  #status.error { background: #fee2e2; color: #991b1b; display: block; border: 1px solid #fecaca; }
+  #status.info { background: #dbeafe; color: #1e40af; display: block; border: 1px solid #bfdbfe; }
+  .manifest { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-top: 16px; overflow-x: auto; }
+  .manifest pre { font-size: 13px; white-space: pre-wrap; word-break: break-all; color: #374151; }
+  .profile-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+  .profile-card h3 { margin: 0 0 12px 0; font-size: 16px; color: #111; }
+  .profile-card p { margin: 4px 0; font-size: 13px; color: #4b5563; }
+  .url-badge { display: inline-block; background: #eff6ff; color: #1d4ed8; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-family: monospace; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e7eb; }
+  th { background: #f9fafb; color: #374151; font-weight: 600; }
+  .footer { margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 13px; }
+  .footer a { color: #2563eb; text-decoration: none; }
+  .footer a:hover { text-decoration: underline; }
+  .config-note { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 14px; margin-bottom: 16px; font-size: 13px; color: #92400e; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>YouTube VXP Converter Demo</h1>
+  <p>Convert YouTube videos to <strong>3gp4 (MPEG-4 Simple Profile + AAC-LC)</strong> segments for the Nokia 3310 2G.</p>
+
+  <div class="config-note">
+    <strong>Setup:</strong> Set <code>VXP_API_BASE_URL</code> in this Space's <strong>Settings → Secrets</strong> (e.g. <code>https://your-username-yt-vxp-api.hf.space</code>). Optionally set <code>VXP_API_TOKEN</code> if your API is protected.
+  </div>
+
+  <div class="form-group">
+    <label for="videoInput">YouTube Video ID or URL</label>
+    <input type="text" id="videoInput" placeholder="e.g. jNQXAC9IVRw or https://youtu.be/jNQXAC9IVRw">
+  </div>
+  <button id="convertBtn">Convert Video</button>
+  <div id="status"></div>
+  <div id="result"></div>
+</div>
+
+<div class="card">
+  <h2>Profiles</h2>
+  <table>
+    <thead>
+      <tr><th>Profile</th><th>Resolution</th><th>FPS</th><th>Video</th><th>Audio</th><th>Max Segment</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>low</strong></td><td>160×120</td><td>10</td><td>MPEG-4 SP 24 kbps</td><td>AAC-LC 12 kbps mono</td><td>256 KB</td></tr>
+      <tr><td><strong>mid</strong></td><td>160×120</td><td>12</td><td>MPEG-4 SP 40 kbps</td><td>AAC-LC 16 kbps mono</td><td>256 KB</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Total download cap:</strong> 6 MB. Long videos are truncated to fit.</p>
+</div>
+
+<div class="footer">
+  <p>Built for the <a href="https://huggingface.co/spaces" target="_blank">Hugging Face Spaces</a> static hosting (free tier). The API backend runs separately — see <a href="#" target="_blank">deployment guide</a>.</p>
+</div>
+
+<script>
+const API_BASE_URL = (() => {
+  // Try to read from a config that the user can set
+  const stored = localStorage.getItem('vxp_api_base_url');
+  return stored || '';
+})();
+
+const videoInput = document.getElementById('videoInput');
+const convertBtn = document.getElementById('convertBtn');
+const status = document.getElementById('status');
+const result = document.getElementById('result');
+
+function showStatus(msg, type) {
+  status.textContent = msg;
+  status.className = type;
+  status.style.display = 'block';
+}
+
+function hideStatus() {
+  status.style.display = 'none';
+}
+
+function extractVideoId(raw) {
+  raw = raw.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+  const m = raw.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+async function convertVideo(videoId) {
+  const base = API_BASE_URL;
+  if (!base) {
+    showStatus('Error: VXP_API_BASE_URL not configured. Set it in localStorage or Space secrets.', 'error');
+    return;
+  }
+
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('vxp_api_token');
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+
+  // Start conversion
+  let res;
+  try {
+    res = await fetch(base + '/api/v1/video', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ videoId }),
+    });
+  } catch (e) {
+    showStatus('Request failed: ' + e.message, 'error');
+    return;
+  }
+
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    showStatus('API error ' + res.status + ': ' + txt.slice(0, 200), 'error');
+    return;
+  }
+
+  const data = await res.json();
+  const jobId = data.jobId;
+  let state = data.state;
+
+  if (state === 'ready') {
+    renderManifest(data.manifest, videoId, base);
+    return;
+  }
+
+  // Poll
+  for (let i = 0; i < 30; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+      const jr = await fetch(base + '/api/v1/job/' + jobId, { headers });
+      if (!jr.ok) continue;
+      const jd = await jr.json();
+      state = jd.state;
+      if (state === 'ready') {
+        renderManifest(jd.manifest, videoId, base);
+        return;
+      }
+      if (state === 'error') {
+        showStatus('Conversion failed: ' + (jd.error_msg || 'unknown error'), 'error');
+        return;
+      }
+    } catch (e) {
+      // continue polling
+    }
+  }
+  showStatus('Conversion timed out. Try again.', 'error');
+}
+
+function renderManifest(manifest, videoId, base) {
+  result.innerHTML = '';
+  if (!manifest) return;
+
+  const title = document.createElement('h2');
+  title.textContent = manifest.title || videoId;
+  result.appendChild(title);
+
+  const info = document.createElement('p');
+  info.textContent = `Duration: ${(manifest.durationMs || 0) / 1000}s | Segment: ${(manifest.segmentMs || 0) / 1000}s | Truncated: ${manifest.truncated}`;
+  result.appendChild(info);
+
+  const profiles = manifest.profiles || {};
+  for (const pname of ['low', 'mid']) {
+    const p = profiles[pname];
+    if (!p) continue;
+
+    const card = document.createElement('div');
+    card.className = 'profile-card';
+
+    const h3 = document.createElement('h3');
+    h3.textContent = pname.toUpperCase() + ' PROFILE';
+    card.appendChild(h3);
+
+    const fields = [
+      ['Resolution', p.width + '×' + p.height + ' @ ' + p.fps + ' fps'],
+      ['Video', 'MPEG-4 Simple Profile, ' + (p.videoBitrate / 1000).toFixed(1) + ' kbps'],
+      ['Audio', 'AAC-LC, ' + p.audioSampleRate + ' Hz, ' + p.audioChannels + ' ch, ' + (p.audioBitrate / 1000).toFixed(1) + ' kbps'],
+      ['Segments', p.segmentCount + ' segments, ' + (p.totalBytes / 1024).toFixed(1) + ' KB total'],
+    ];
+    fields.forEach(([k, v]) => {
+      const pp = document.createElement('p');
+      pp.innerHTML = '<strong>' + k + ':</strong> ' + v;
+      card.appendChild(pp);
+    });
+
+    const segUrl = p.segmentUrlPattern.replace('{index}', '0');
+    const badge = document.createElement('div');
+    badge.className = 'url-badge';
+    badge.textContent = 'Segment 0: ' + segUrl;
+    card.appendChild(badge);
+
+    result.appendChild(card);
+  }
+
+  // Show raw manifest in a collapsible block
+  const rawBtn = document.createElement('button');
+  rawBtn.textContent = 'Show Raw JSON';
+  rawBtn.style.background = '#f3f4f6';
+  rawBtn.style.color = '#374151';
+  rawBtn.style.marginTop = '12px';
+  rawBtn.style.padding = '8px 16px';
+  rawBtn.style.border = '1px solid #d1d5db';
+  rawBtn.style.borderRadius = '6px';
+  rawBtn.style.cursor = 'pointer';
+  rawBtn.onclick = () => {
+    const pre = document.createElement('pre');
+    pre.textContent = JSON.stringify(manifest, null, 2);
+    result.appendChild(pre);
+    rawBtn.style.display = 'none';
+  };
+  result.appendChild(rawBtn);
+
+  showStatus('Conversion complete!', 'success');
+}
+
+convertBtn.addEventListener('click', () => {
+  const raw = videoInput.value;
+  const vid = extractVideoId(raw);
+  if (!vid) {
+    showStatus('Invalid YouTube video ID or URL', 'error');
+    return;
+  }
+  hideStatus();
+  result.innerHTML = '';
+  convertBtn.disabled = true;
+  convertBtn.textContent = 'Converting...';
+  convertVideo(vid).finally(() => {
+    convertBtn.disabled = false;
+    convertBtn.textContent = 'Convert Video';
+  });
+});
+
+// Quick config helper
+if (!API_BASE_URL) {
+  const cfg = prompt('Enter your API base URL (e.g. https://your-username-yt-vxp-api.hf.space):');
+  if (cfg) {
+    localStorage.setItem('vxp_api_base_url', cfg);
+    location.reload();
+  }
+}
+</script>
+</body>
+</html>
