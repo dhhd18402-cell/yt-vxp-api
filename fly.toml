@@ -1,5 +1,5 @@
 app = "yt-vxp-api-fukuew"
-primary_region = "ord"
+primary_region = "iad"
 
 [build]
   dockerfile = "Dockerfile"
