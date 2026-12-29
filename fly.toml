@@ -1,0 +1,25 @@
+app = "yt-vxp-api-fukuew"
+primary_region = "ord"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[[services]]
+  internal_port = 8080
+  protocol = "tcp"
+
+  [[services.ports]]
+    port = 8080
+
+  [[services.http_checks]]
+    path = "/health"
+    interval = "10s"
+    timeout = "2s"
+    retries = 3
+
+[[mounts]]
+  source = "yt_vxp_cache"
+  destination = "/tmp/yt_vxp_cache"
