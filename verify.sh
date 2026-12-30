@@ -13,7 +13,7 @@ echo
 
 # 1. TLS 1.2, HTTP/1.1, Uncompressed Output
 echo "--- Check 1: TLS 1.2 + HTTP/1.1 + Uncompressed /health ---"
-HEALTH=$(curl -sS -i --http1.1 --tlsv1.2 -H "Accept-Encoding: identity" "${BASE_URL}/health" 2>&1) || {
+HEALTH=$(curl -sS -i --http1.1 --tlsv1.2 -H "Accept-Encoding: identity" "${BASE_URL}/health" 2>&1 | tr -d '\r') || {
     echo "FAIL: /health request failed"; exit 1
 }
 HTTP_VER=$(echo "$HEALTH" | head -1)

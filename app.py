@@ -353,7 +353,10 @@ async def handle_video_lookup(raw_id: str, request: Request):
         job = JOBS[existing_jid]
         job["updated_at"] = time.time()
         if job["state"] == "ready":
-            return JSONResponse(status_code=200, content=job["manifest"])
+            return JSONResponse(
+                status_code=200,
+                content={"state": "ready", "jobId": existing_jid, "progress": 100, "manifest": job["manifest"]},
+            )
         if job["state"] in ("queued", "converting"):
             return JSONResponse(
                 status_code=202,
