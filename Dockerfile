@@ -3,7 +3,12 @@ FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     ca-certificates \
+    curl \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# yt-dlp needs a JavaScript runtime (Deno) to solve YouTube n-sig challenges
+RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y
 
 WORKDIR /app
 COPY requirements.txt .
