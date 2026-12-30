@@ -80,6 +80,15 @@ PROFILES = {
 JOBS: Dict[str, Dict[str, Any]] = {}
 VIDEO_TO_JOB: Dict[str, str] = {}
 
+# Try these YouTube player clients in order. Datacenter IPs (Render, Fly, etc.)
+# often get "Sign in to confirm you're not a bot" on the default client; other
+# clients sometimes pass without cookies.
+YT_PLAYER_CLIENTS = ["", "tv", "ios", "android_vr", "mweb", "web_embedded", "web_safari", "tv_simply", "web_creator"]
+
+
+def yt_player_args(client: str) -> list[str]:
+    return ["--extractor-args", f"youtube:player_client={client}"] if client else []
+
 
 class VideoRequest(BaseModel):
     videoId: str
@@ -164,19 +173,36 @@ def process_video_job(job_id: str, base_url: str):
         job["progress"] = 5
         job["updated_at"] = time.time()
 
-        meta_cmd = [sys.executable, "-m", "yt_dlp", "--dump-json", "--no-playlist", "--remote-components", "ejs:github", f"https://www.youtube.com/watch?v={vid}"]
         cookies_env = os.environ.get("YT_COOKIES_B64", "").strip()
         cookie_file = work_dir / "cookies.txt"
         if cookies_env:
             import base64
             cookie_file.write_bytes(base64.b64decode(cookies_env))
-            meta_cmd.extend(["--cookies", str(cookie_file)])
 
-        meta_res = run_cmd(meta_cmd, timeout=45)
-        if meta_res.returncode != 0:
-            err_txt = meta_res.stderr.lower()
-            print("yt-dlp meta failed rc=%s: %s" % (meta_res.returncode, (meta_res.stderr or "")[-800:]), flush=True)
-            lines = [ln.strip() for ln in (meta_res.stderr or "").splitlines() if ln.strip()]
+        meta_res = None
+        chosen_client = ""
+        for client in YT_PLAYER_CLIENTS:
+            meta_cmd = [
+                sys.executable, "-m", "yt_dlp", "--dump-json", "--no-playlist",
+                "--remote-components", "ejs:github",
+            ]
+            meta_cmd += yt_player_args(client)
+            meta_cmd.append(f"https://www.youtube.com/watch?v={vid}")
+            if cookie_file.exists():
+                meta_cmd += ["--cookies", str(cookie_file)]
+
+            meta_res = run_cmd(meta_cmd, timeout=45)
+            if meta_res.returncode == 0 and meta_res.stdout.strip():
+                chosen_client = client
+                break
+            print("yt-dlp meta failed client=%s rc=%s: %s" % (client or "default", meta_res.returncode, (meta_res.stderr or "")[-500:]), flush=True)
+            low = (meta_res.stderr or "").lower()
+            if any(k in low for k in ("video unavailable", "private video", "confirm your age", "age-restricted", "age restricted")):
+                break
+
+        if meta_res is None or meta_res.returncode != 0 or not meta_res.stdout.strip():
+            err_txt = (meta_res.stderr if meta_res else "").lower()
+            lines = [ln.strip() for ln in (meta_res.stderr if meta_res else "").splitlines() if ln.strip()]
             detail = (lines[-1] if lines else "no output")[:120]
             if "confirm your age" in err_txt or "age-restricted" in err_txt or "age restricted" in err_txt:
                 job.update({"state": "error", "error_code": "AGE_RESTRICTED", "error_msg": "Age-restricted video"})
@@ -186,6 +212,7 @@ def process_video_job(job_id: str, base_url: str):
                 job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Metadata lookup failed: " + detail})
             return
 
+        print("yt-dlp metadata ok with client=%s" % (chosen_client or "default"), flush=True)
         meta = json.loads(meta_res.stdout.splitlines()[0])
         raw_title = meta.get("title", vid)
         clean_title = re.sub(r"[^\x20-\x7E]", "", raw_title)[:80] or vid
@@ -202,8 +229,9 @@ def process_video_job(job_id: str, base_url: str):
             sys.executable, "-m", "yt_dlp", "--no-playlist", "--remote-components", "ejs:github",
             "-f", "bv*+ba/b",
             "-o", str(src_path),
-            f"https://www.youtube.com/watch?v={vid}"
         ]
+        dl_cmd += yt_player_args(chosen_client)
+        dl_cmd.append(f"https://www.youtube.com/watch?v={vid}")
         if cookie_file.exists():
             dl_cmd.extend(["--cookies", str(cookie_file)])
 
