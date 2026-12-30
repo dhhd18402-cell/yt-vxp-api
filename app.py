@@ -176,13 +176,13 @@ def process_video_job(job_id: str, base_url: str):
         if meta_res.returncode != 0:
             err_txt = meta_res.stderr.lower()
             print("yt-dlp meta failed rc=%s: %s" % (meta_res.returncode, (meta_res.stderr or "")[-800:]), flush=True)
-            if "age" in err_txt:
+            lines = [ln.strip() for ln in (meta_res.stderr or "").splitlines() if ln.strip()]
+            detail = (lines[-1] if lines else "no output")[:120]
+            if "confirm your age" in err_txt or "age-restricted" in err_txt or "age restricted" in err_txt:
                 job.update({"state": "error", "error_code": "AGE_RESTRICTED", "error_msg": "Age-restricted video"})
-            elif "unavailable" in err_txt or "private" in err_txt:
+            elif "video unavailable" in err_txt or "private video" in err_txt or "unavailable" in err_txt:
                 job.update({"state": "error", "error_code": "VIDEO_UNAVAILABLE", "error_msg": "Video unavailable"})
             else:
-                lines = [ln.strip() for ln in (meta_res.stderr or "").splitlines() if ln.strip()]
-                detail = (lines[-1] if lines else "no output")[:120]
                 job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Metadata lookup failed: " + detail})
             return
 
@@ -211,7 +211,10 @@ def process_video_job(job_id: str, base_url: str):
         # yt-dlp may change the extension after merge (e.g. .webm), so glob for the actual file
         dl_files = sorted(work_dir.glob("source.*"))
         if dl_res.returncode != 0 or not dl_files:
-            job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Source download failed"})
+            print("yt-dlp download failed rc=%s: %s" % (dl_res.returncode, (dl_res.stderr or "")[-800:]), flush=True)
+            lines = [ln.strip() for ln in (dl_res.stderr or "").splitlines() if ln.strip()]
+            detail = (lines[-1] if lines else "no output")[:120]
+            job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Source download failed: " + detail})
             return
         src_path = dl_files[0]
 
