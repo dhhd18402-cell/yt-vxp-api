@@ -175,12 +175,15 @@ def process_video_job(job_id: str, base_url: str):
         meta_res = run_cmd(meta_cmd, timeout=45)
         if meta_res.returncode != 0:
             err_txt = meta_res.stderr.lower()
+            print("yt-dlp meta failed rc=%s: %s" % (meta_res.returncode, (meta_res.stderr or "")[-800:]), flush=True)
             if "age" in err_txt:
                 job.update({"state": "error", "error_code": "AGE_RESTRICTED", "error_msg": "Age-restricted video"})
             elif "unavailable" in err_txt or "private" in err_txt:
                 job.update({"state": "error", "error_code": "VIDEO_UNAVAILABLE", "error_msg": "Video unavailable"})
             else:
-                job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Metadata lookup failed"})
+                lines = [ln.strip() for ln in (meta_res.stderr or "").splitlines() if ln.strip()]
+                detail = (lines[-1] if lines else "no output")[:120]
+                job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Metadata lookup failed: " + detail})
             return
 
         meta = json.loads(meta_res.stdout.splitlines()[0])
