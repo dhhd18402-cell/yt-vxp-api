@@ -83,7 +83,7 @@ VIDEO_TO_JOB: Dict[str, str] = {}
 # Try these YouTube player clients in order. Datacenter IPs (Render, Fly, etc.)
 # often get "Sign in to confirm you're not a bot" on the default client; other
 # clients sometimes pass without cookies.
-YT_PLAYER_CLIENTS = ["", "tv", "ios", "android_vr", "mweb", "web_embedded", "web_safari", "tv_simply", "web_creator"]
+YT_PLAYER_CLIENTS = ["", "tv", "web", "mweb", "web_safari", "web_embedded", "ios", "android_vr", "tv_simply", "web_creator"]
 
 
 def yt_player_args(client: str) -> list[str]:
