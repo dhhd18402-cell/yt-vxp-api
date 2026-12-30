@@ -2,4 +2,3 @@ fastapi==0.115.6
 uvicorn[standard]==0.34.0
 yt-dlp>=2026.1.1
 imageio-ffmpeg>=0.8
-bgutil-ytdlp-pot-provider==2.0.2
