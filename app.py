@@ -296,22 +296,48 @@ def process_video_job(job_id: str, base_url: str):
         job["updated_at"] = time.time()
 
         src_path = work_dir / "source.%(ext)s"
-        dl_cmd = [
-            sys.executable, "-m", "yt_dlp", "--no-playlist", "--remote-components", "ejs:github",
-            "-f", "bv*+ba/b",
-            "-o", str(src_path),
+        download_clients = [
+            "ios", "android_vr", "web_creator", "mweb", "web_safari",
+            "web_embedded", "tv_simply", "web", "tv", "",
         ]
-        dl_cmd += yt_player_args(chosen_client)
-        dl_cmd.append(f"https://www.youtube.com/watch?v={vid}")
-        if cookie_file.exists():
-            dl_cmd.extend(["--cookies", str(cookie_file)])
+        # Put the client that succeeded for metadata first only if it is not
+        # already in the preferred download order.
+        if chosen_client and chosen_client not in download_clients:
+            download_clients.insert(0, chosen_client)
+        dl_ok_client = None
+        dl_files: list[Path] = []
+        dl_res = None
+        for dl_client in download_clients:
+            for old_file in work_dir.glob("source.*"):
+                try:
+                    old_file.unlink()
+                except OSError:
+                    pass
+            dl_cmd = [
+                sys.executable, "-m", "yt_dlp", "--no-playlist",
+                "--remote-components", "ejs:github",
+                "-f", "bv*+ba/b",
+                "--socket-timeout", "20",
+                "--retries", "1",
+                "--fragment-retries", "1",
+                "-o", str(src_path),
+            ]
+            dl_cmd += yt_player_args(dl_client)
+            dl_cmd.append(f"https://www.youtube.com/watch?v={vid}")
+            if cookie_file.exists():
+                dl_cmd.extend(["--cookies", str(cookie_file)])
+            dl_res = run_cmd(dl_cmd, timeout=120)
+            dl_files = sorted(work_dir.glob("source.*"))
+            if dl_res.returncode == 0 and dl_files:
+                dl_ok_client = dl_client
+                print("yt-dlp download ok with client=%s" % (dl_ok_client or "default"), flush=True)
+                break
+            tail = (dl_res.stderr or "").replace("\n", " ")[-360:]
+            print("yt-dlp download failed client=%s rc=%s: %s" % (
+                dl_client or "default", dl_res.returncode, tail), flush=True)
 
-        dl_res = run_cmd(dl_cmd, timeout=180)
-        # yt-dlp may change the extension after merge (e.g. .webm), so glob for the actual file
-        dl_files = sorted(work_dir.glob("source.*"))
-        if dl_res.returncode != 0 or not dl_files:
-            print("yt-dlp download failed rc=%s: %s" % (dl_res.returncode, (dl_res.stderr or "")[-800:]), flush=True)
-            lines = [ln.strip() for ln in (dl_res.stderr or "").splitlines() if ln.strip()]
+        if dl_ok_client is None or not dl_files:
+            lines = [ln.strip() for ln in ((dl_res.stderr if dl_res else "") or "").splitlines() if ln.strip()]
             detail = (lines[-1] if lines else "no output")[:120]
             job.update({"state": "error", "error_code": "CONVERSION_FAILED", "error_msg": "Source download failed: " + detail})
             return
