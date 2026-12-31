@@ -8,11 +8,14 @@ import shutil
 import sys
 import asyncio
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Dict, Any, Optional
 
 from fastapi import FastAPI, Request, Header
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from pydantic import BaseModel
 
 # Import imageio-ffmpeg for standalone ffmpeg binary (no system ffmpeg needed)
@@ -27,6 +30,28 @@ SEGMENT_MS = 10000
 MAX_TOTAL_BYTES = 6 * 1024 * 1024  # 6 MB phone cap
 CACHE_TTL_SEC = 3600               # 60 minutes
 API_TOKEN = os.environ.get("VXP_API_TOKEN", "").strip()
+
+# Compact InnerTube proxy used by the phone for search/chart/quick-list
+# requests. The handset's mobile bearer can reach Render even when direct
+# TCP 443 to www.youtube.com times out, so list traffic is relayed here.
+INNERTUBE_BASE = "https://www.youtube.com/youtubei/v1/"
+INNERTUBE_TV_UA = (
+    "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) 76.0.3809.146/6.0 TV Safari/537.36"
+)
+INNERTUBE_FIELDS = {
+    "search": (
+        "responseContext.visitorData,contents.sectionListRenderer.contents."
+        "itemSectionRenderer.contents.compactVideoRenderer("
+        "videoId,title.runs.text,longBylineText.runs.text,lengthText.runs.text)"
+    ),
+    "browse": (
+        "responseContext.visitorData,contents.sectionListRenderer.contents."
+        "playlistVideoListRenderer.contents.videoRenderer("
+        "videoId,title.runs.text,longBylineText.runs.text,lengthText.runs.text)"
+    ),
+    "next": "responseContext.visitorData",
+}
 
 # Get ffmpeg binary path from imageio-ffmpeg (pip-installed, no system ffmpeg needed)
 FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
@@ -116,6 +141,52 @@ def check_auth(authorization: Optional[str]) -> Optional[JSONResponse]:
     if not authorization or authorization.strip() != f"Bearer {API_TOKEN}":
         return api_error(401, "UNAUTHORIZED", "Missing or invalid Bearer token")
     return None
+
+
+def forward_innertube(endpoint: str, raw_body: bytes) -> tuple[int, bytes]:
+    """Relay one compact InnerTube request to YouTube from Render."""
+    fields = INNERTUBE_FIELDS.get(endpoint)
+    if fields is None:
+        return 404, json.dumps(
+            {"error": {"code": "UNKNOWN_ENDPOINT", "message": "Unsupported endpoint"}}
+        ).encode("utf-8")
+    query = urllib.parse.urlencode({"prettyPrint": "false", "fields": fields})
+    url = f"{INNERTUBE_BASE}{endpoint}?{query}"
+    req = urllib.request.Request(
+        url,
+        data=raw_body,
+        method="POST",
+        headers={
+            "User-Agent": INNERTUBE_TV_UA,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "X-Youtube-Client-Name": "75",
+            "X-Youtube-Client-Version": "1.0",
+            "Origin": "https://www.youtube.com",
+            "Connection": "close",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            body = resp.read(131072)
+            return getattr(resp, "status", 200), body
+    except urllib.error.HTTPError as exc:
+        body = exc.read(32768)
+        if not body:
+            body = json.dumps(
+                {"error": {"code": "YOUTUBE_HTTP", "message": f"YouTube HTTP {exc.code}"}}
+            ).encode("utf-8")
+        return exc.code, body
+    except Exception as exc:
+        return 502, json.dumps(
+            {
+                "error": {
+                    "code": "INNERTUBE_UNREACHABLE",
+                    "message": str(exc)[:160],
+                }
+            }
+        ).encode("utf-8")
 
 
 def cleanup_old_jobs():
@@ -349,6 +420,34 @@ def process_video_job(job_id: str, base_url: str):
 @app.get("/health")
 def health():
     return {"ok": True, "version": "1"}
+
+
+@app.post("/api/v1/innertube/{endpoint}")
+async def innertube_proxy(
+    endpoint: str,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    auth_error = check_auth(authorization)
+    if auth_error:
+        return auth_error
+    if endpoint not in INNERTUBE_FIELDS:
+        return api_error(404, "UNKNOWN_ENDPOINT", "Unsupported InnerTube endpoint")
+    raw = await request.body()
+    if not raw or len(raw) > 4096:
+        return api_error(400, "INVALID_REQUEST", "Request body must be 1..4096 bytes")
+    try:
+        json.loads(raw)
+    except Exception:
+        return api_error(400, "INVALID_JSON", "Request body must be valid JSON")
+    loop = asyncio.get_running_loop()
+    status, body = await loop.run_in_executor(None, forward_innertube, endpoint, raw)
+    return Response(
+        content=body,
+        status_code=status,
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/api/v1/video")

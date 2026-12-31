@@ -19,6 +19,7 @@ yt-vxp-api/
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/health` | GET | Health check: `{"ok": true, "version": "1"}` |
+| `/api/v1/innertube/{search\|browse\|next}` | POST | Compact InnerTube proxy (YouTube search/chart/visitor); forwards the TVHTML5_SIMPLY JSON body to YouTube from Render |
 | `/api/v1/video` | POST | Start conversion (body: `{"videoId": "..."}`) |
 | `/api/v1/video/{id}` | GET | Start conversion by video ID in path |
 | `/api/v1/job/{id}` | GET | Job status / manifest |
