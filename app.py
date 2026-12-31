@@ -107,8 +107,9 @@ VIDEO_TO_JOB: Dict[str, str] = {}
 
 # Try these YouTube player clients in order. Datacenter IPs (Render, Fly, etc.)
 # often get "Sign in to confirm you're not a bot" on the default client; other
-# clients sometimes pass without cookies.
-YT_PLAYER_CLIENTS = ["", "tv", "web", "mweb", "web_safari", "web_embedded", "ios", "android_vr", "tv_simply", "web_creator"]
+# clients sometimes pass without cookies. "visionos" worked locally for full
+# download; "tv" / "tv_simply" are TV clients that may return HLS formats.
+YT_PLAYER_CLIENTS = ["visionos", "tv_simply", "tv", "web", "mweb", "web_safari", "web_embedded", "ios", "android_vr", "web_creator", ""]
 
 
 def yt_player_args(client: str) -> list[str]:
@@ -299,17 +300,21 @@ def process_video_job(job_id: str, base_url: str):
         # Prefer the client that succeeded for metadata, then fall back to
         # a broad list of player clients. For each client we also try
         # multiple format selectors to avoid bot checks on high-quality formats.
+        # Specific DASH format combinations that worked locally:
+        dash_combos = ["133+140", "134+140", "160+140", "278+250", "242+250", "395+251"]
+        # Generic selectors:
+        generic_selectors = [
+            "bv*[protocol=m3u8]+ba[protocol=m3u8]/bv*+ba/b",  # prefer HLS
+            "bv*+ba/b",          # best video + best audio (default)
+            "best[ext=mp4]/best", # prefer mp4 container
+            "worst",              # lowest quality, least likely to be protected
+        ]
+        format_selectors = dash_combos + generic_selectors
+
         download_clients = []
         if chosen_client:
             download_clients.append(chosen_client)
-        download_clients += ["web", "tv", "ios", "android_vr", "web_creator", "mweb", "web_safari", "web_embedded", "tv_simply", ""]
-
-        format_selectors = [
-            "bv*+ba/b",          # best video + best audio (default)
-            "best[ext=mp4]/best", # prefer mp4 container
-            "18",                 # 360p mp4 (often no auth)
-            "worst",              # lowest quality, least likely to be protected
-        ]
+        download_clients += ["visionos", "tv_simply", "tv", "web", "mweb", "web_safari", "web_embedded", "ios", "android_vr", "web_creator", ""]
 
         dl_ok_client = None
         dl_ok_format = None
