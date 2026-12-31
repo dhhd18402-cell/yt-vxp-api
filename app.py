@@ -296,45 +296,57 @@ def process_video_job(job_id: str, base_url: str):
         job["updated_at"] = time.time()
 
         src_path = work_dir / "source.%(ext)s"
-        download_clients = [
-            "ios", "android_vr", "web_creator", "mweb", "web_safari",
-            "web_embedded", "tv_simply", "web", "tv", "",
+        # Prefer the client that succeeded for metadata, then fall back to
+        # a broad list of player clients. For each client we also try
+        # multiple format selectors to avoid bot checks on high-quality formats.
+        download_clients = []
+        if chosen_client:
+            download_clients.append(chosen_client)
+        download_clients += ["web", "tv", "ios", "android_vr", "web_creator", "mweb", "web_safari", "web_embedded", "tv_simply", ""]
+
+        format_selectors = [
+            "bv*+ba/b",          # best video + best audio (default)
+            "best[ext=mp4]/best", # prefer mp4 container
+            "18",                 # 360p mp4 (often no auth)
+            "worst",              # lowest quality, least likely to be protected
         ]
-        # Put the client that succeeded for metadata first only if it is not
-        # already in the preferred download order.
-        if chosen_client and chosen_client not in download_clients:
-            download_clients.insert(0, chosen_client)
+
         dl_ok_client = None
-        dl_files: list[Path] = []
+        dl_ok_format = None
+        dl_files = []
         dl_res = None
+
         for dl_client in download_clients:
-            for old_file in work_dir.glob("source.*"):
-                try:
-                    old_file.unlink()
-                except OSError:
-                    pass
-            dl_cmd = [
-                sys.executable, "-m", "yt_dlp", "--no-playlist",
-                "--remote-components", "ejs:github",
-                "-f", "bv*+ba/b",
-                "--socket-timeout", "20",
-                "--retries", "1",
-                "--fragment-retries", "1",
-                "-o", str(src_path),
-            ]
-            dl_cmd += yt_player_args(dl_client)
-            dl_cmd.append(f"https://www.youtube.com/watch?v={vid}")
-            if cookie_file.exists():
-                dl_cmd.extend(["--cookies", str(cookie_file)])
-            dl_res = run_cmd(dl_cmd, timeout=120)
-            dl_files = sorted(work_dir.glob("source.*"))
-            if dl_res.returncode == 0 and dl_files:
-                dl_ok_client = dl_client
-                print("yt-dlp download ok with client=%s" % (dl_ok_client or "default"), flush=True)
+            for fmt in format_selectors:
+                for old_file in work_dir.glob("source.*"):
+                    try:
+                        old_file.unlink()
+                    except OSError:
+                        pass
+                dl_cmd = [
+                    sys.executable, "-m", "yt_dlp", "--no-playlist",
+                    "--remote-components", "ejs:github",
+                    "-f", fmt,
+                    "--socket-timeout", "20",
+                    "--retries", "1",
+                    "--fragment-retries", "1",
+                    "-o", str(src_path),
+                ]
+                dl_cmd += yt_player_args(dl_client)
+                dl_cmd.append(f"https://www.youtube.com/watch?v={vid}")
+                if cookie_file.exists():
+                    dl_cmd.extend(["--cookies", str(cookie_file)])
+                dl_res = run_cmd(dl_cmd, timeout=120)
+                dl_files = sorted(work_dir.glob("source.*"))
+                if dl_res.returncode == 0 and dl_files:
+                    dl_ok_client = dl_client
+                    dl_ok_format = fmt
+                    print(f"yt-dlp download ok with client={dl_client or 'default'} fmt={fmt}", flush=True)
+                    break
+                tail = (dl_res.stderr or "").replace("\n", " ")[-360:]
+                print(f"yt-dlp download failed client={dl_client or 'default'} fmt={fmt} rc={dl_res.returncode}: {tail}", flush=True)
+            if dl_ok_client is not None:
                 break
-            tail = (dl_res.stderr or "").replace("\n", " ")[-360:]
-            print("yt-dlp download failed client=%s rc=%s: %s" % (
-                dl_client or "default", dl_res.returncode, tail), flush=True)
 
         if dl_ok_client is None or not dl_files:
             lines = [ln.strip() for ln in ((dl_res.stderr if dl_res else "") or "").splitlines() if ln.strip()]
